@@ -1,0 +1,92 @@
+name: Build Windows x64
+
+on:
+  push:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "build.bat"
+      - ".github/workflows/build.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "build.bat"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build all editions
+        shell: cmd
+        run: call build.bat
+
+      - name: Verify expected executables
+        shell: pwsh
+        run: |
+          $expected = @(
+            "bin/BabyPad.exe",
+            "bin/FatherPad.exe",
+            "bin/GrandFatherPad.exe",
+            "bin/FamilyPad.exe",
+            "bin/FamilyCodePad.exe"
+          )
+          foreach ($path in $expected) {
+            if (-not (Test-Path -LiteralPath $path)) {
+              throw "Missing build output: $path"
+            }
+            if ((Get-Item -LiteralPath $path).Length -le 0) {
+              throw "Empty build output: $path"
+            }
+          }
+
+      - name: Exercise editor save and tab behavior
+        run: python tests/editor_smoke.py bin
+
+      - name: Check the Commands catalog, filtering and keyboard actions
+        run: python tests/palette_smoke.py bin
+
+      - name: Compile and run C and C++ programs from the editor
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$install) { throw 'Visual C++ toolchain missing' }
+          & (Join-Path $install 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          python tests/compiler_smoke.py bin
+
+      - name: Exercise plain-text paste with formatted clipboard content
+        if: ${{ runner.environment == 'github-hosted' }}
+        env:
+          CLIPBOARD_TEST_RUNNER: ${{ runner.environment }}
+        run: python tests/paste_smoke.py bin
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem -LiteralPath bin -Filter *.exe |
+            Sort-Object Name |
+            ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              "$hash  $($_.Name)"
+            } | Set-Content -LiteralPath checksums.sha256 -Encoding ascii
+
+      - name: Upload Windows binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: FeatherPad-ASM-windows-x64
+          path: |
+            bin/*.exe
+            checksums.sha256
+          if-no-files-found: error
+          compression-level: 9

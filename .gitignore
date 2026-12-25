@@ -1,0 +1,20 @@
+# MASM / MSVC intermediates
+*.obj
+*.pdb
+*.ilk
+*.map
+*.lst
+*.exp
+*.lib
+*.tmp
+
+# Local build and IDE state
+.build/
+.vs/
+out/
+bin/
+checksums.sha256
+
+# OS noise
+Thumbs.db
+Desktop.ini
